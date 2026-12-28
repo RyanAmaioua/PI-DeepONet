@@ -1,0 +1,231 @@
+import os, time, torch
+import torch.nn as nn
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import matplotlib.cm as cm
+import matplotlib.colors as mcolors
+import numpy as np
+
+DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+torch.set_default_device(DEVICE)
+print("Device :", DEVICE)
+
+torch.manual_seed(0)
+
+OUT_DIR = "/content"
+os.makedirs(OUT_DIR, exist_ok=True)
+
+
+class AdaptiveSwish(nn.Module):
+    def __init__(self, channel=None):
+        super().__init__()
+        shape = (1, channel) if channel is not None else (1,)
+        self.a = nn.Parameter(torch.ones(shape))
+        self.b = nn.Parameter(torch.ones(shape))
+    def forward(self, x):
+        return self.a * x * torch.sigmoid(self.b * x)
+
+
+def get_activation(activation):
+    if activation is None:
+        return nn.Identity()
+    key = activation.lower()
+    activations = {
+        "relu": nn.ReLU, "leaky_relu": nn.LeakyReLU, "gelu": nn.GELU,
+        "silu": nn.SiLU, "sigmoid": nn.Sigmoid, "tanh": nn.Tanh,
+        "elu": nn.ELU, "adaptativeswish": AdaptiveSwish, "identity": nn.Identity,
+    }
+    if key not in activations:
+        raise ValueError(f"This activation is not supported: {activation}")
+    return activations[key]()
+
+
+class MLP(nn.Module):
+    def __init__(self, input_size, hidden_size, output_size, activation, depth):
+        super(MLP, self).__init__()
+        self.activation = get_activation(activation)
+        self.depth = depth
+        layers = []
+        current_size = input_size
+        for _ in range(depth):
+            layers.append(nn.Linear(current_size, hidden_size))
+            layers.append(self.activation)
+            current_size = hidden_size
+        layers.append(nn.Linear(current_size, output_size))
+        self.net = nn.Sequential(*layers)
+    def forward(self, inputs):
+        return self.net(inputs)
+
+
+class VanillaDeepONet(nn.Module):
+    def __init__(self, branch_input_size, trunk_input_size, hidden_size, output_size, activation, depth):
+        super(VanillaDeepONet, self).__init__()
+        self.branch = MLP(branch_input_size, hidden_size, output_size, activation, depth)
+        self.trunk = MLP(trunk_input_size, hidden_size, output_size, activation, depth)
+        self.bias = nn.Parameter(torch.zeros(1))
+    def forward(self, branch_inputs, coordinates):
+        branch_output = self.branch(branch_inputs)
+        trunk_output = self.trunk(coordinates)
+        return (branch_output.unsqueeze(1) * trunk_output).sum(dim=-1, keepdim=True) + self.bias
+
+
+def derivate(output, variable, order):
+    for _ in range(order):
+        output = torch.autograd.grad(output, variable, torch.ones_like(output), create_graph=True, retain_graph=True)[0]
+    return output
+
+def drug_concentration(time_values, decay_rate=0.5):
+    return torch.exp(-decay_rate * time_values)
+
+def fisher(tumor, x, y, z, time_values, dose, diffusion, growth_rate, kill_rate):
+    time_derivative = derivate(tumor, time_values, 1)
+    laplacian = derivate(tumor, x, 2) + derivate(tumor, y, 2) + derivate(tumor, z, 2)
+    drug = dose * drug_concentration(time_values)
+    return diffusion * laplacian + growth_rate * tumor * (1.0 - tumor) - time_derivative - kill_rate * drug * tumor
+
+def initial_condition_interpolation(sensor_values, x):
+    position = x.squeeze(-1) * (sensor_values.shape[1] - 1)
+    left_index = position.floor().long().clamp(max=sensor_values.shape[1] - 2)
+    weight = position - left_index
+    left_value = torch.gather(sensor_values, 1, left_index)
+    right_value = torch.gather(sensor_values, 1, left_index + 1)
+    return (left_value * (1 - weight) + right_value * weight).unsqueeze(-1)
+
+
+BATCH_SIZE, NUM_SENSORS, NUM_POINTS = 64, 20, 128
+HIDDEN_SIZE, OUTPUT_SIZE = 80, 80
+EPOCHS_ADAM = 17500
+FINAL_TIME = 2.0
+MAX_DOSE_MG = 200.0
+
+initial_condition_train = torch.rand(1, NUM_SENSORS).expand(BATCH_SIZE, NUM_SENSORS)
+
+model = VanillaDeepONet(
+    branch_input_size=NUM_SENSORS + 1, trunk_input_size=4,
+    hidden_size=HIDDEN_SIZE, output_size=OUTPUT_SIZE,
+    activation="adaptativeswish", depth=3,
+)
+
+optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
+scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=EPOCHS_ADAM, eta_min=1e-5)
+
+total_loss_history, physics_loss_history, initial_loss_history = [], [], []
+start_time = time.time()
+
+for epoch in range(EPOCHS_ADAM):
+    optimizer.zero_grad()
+    t = (FINAL_TIME * torch.rand(BATCH_SIZE, NUM_POINTS, 1)).requires_grad_(True)
+    x = torch.rand(BATCH_SIZE, NUM_POINTS, 1).requires_grad_(True)
+    y = torch.rand(BATCH_SIZE, NUM_POINTS, 1).requires_grad_(True)
+    z = torch.rand(BATCH_SIZE, NUM_POINTS, 1).requires_grad_(True)
+
+    x_initial = torch.rand(BATCH_SIZE, NUM_POINTS, 1)
+    coordinates_initial = torch.cat([x_initial, torch.rand(BATCH_SIZE, NUM_POINTS, 2),
+                                     torch.zeros(BATCH_SIZE, NUM_POINTS, 1)], dim=-1)
+
+    dose = torch.rand(BATCH_SIZE, 1)
+    branch_inputs = torch.cat([initial_condition_train, dose], dim=1)
+
+    coordinates = torch.cat([x, y, z, t], dim=-1)
+    tumor_pred = model(branch_inputs, coordinates)
+    physics_loss = torch.mean(fisher(tumor_pred, x, y, z, t, dose.unsqueeze(1),
+                                     diffusion=0.01, growth_rate=1.3, kill_rate=4) ** 2)
+    tumor_initial_pred = model(branch_inputs, coordinates_initial)
+    initial_loss = torch.mean((tumor_initial_pred - initial_condition_interpolation(initial_condition_train, x_initial)) ** 2)
+    loss = physics_loss + 10.0 * initial_loss
+    loss.backward()
+    torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+    optimizer.step()
+    scheduler.step()
+
+    total_loss_history.append(loss.item())
+    physics_loss_history.append(physics_loss.item())
+    initial_loss_history.append(initial_loss.item())
+    if epoch % 500 == 0 or epoch == EPOCHS_ADAM - 1:
+        print(f"Ep {epoch:5d} | L={loss.item():.3e} | phys={physics_loss.item():.3e} | "
+              f"ic={initial_loss.item():.3e} | lr={optimizer.param_groups[0]['lr']:.2e} | "
+              f"t={time.time()-start_time:.0f}s")
+
+
+fig, axes = plt.subplots(1, 2, figsize=(14, 5))
+axes[0].plot(total_loss_history, label="Total Loss", color="black")
+axes[0].plot(physics_loss_history, label="Physique (PDE)", color="tab:red", alpha=0.7)
+axes[0].plot(initial_loss_history, label="Condition initiale", color="tab:blue", alpha=0.7)
+axes[0].set_yscale("log"); axes[0].set_xlabel("Epoch"); axes[0].set_ylabel("Loss (log)")
+axes[0].set_title("Évolution des loss (Adam, 10k epochs)")
+axes[0].legend(); axes[0].grid(True, alpha=0.3)
+
+axes[1].plot(physics_loss_history, label="Physique (PDE)", color="tab:red")
+axes[1].plot(initial_loss_history, label="Condition initiale", color="tab:blue")
+axes[1].set_yscale("log"); axes[1].set_xlabel("Epoch"); axes[1].set_ylabel("Loss (log)")
+axes[1].set_title("Zoom Physique vs IC")
+axes[1].legend(); axes[1].grid(True, alpha=0.3)
+
+plt.tight_layout()
+plt.savefig(os.path.join(OUT_DIR, "loss_plots.png"), dpi=150, bbox_inches="tight")
+plt.close()
+
+
+model.eval()
+
+NUM_DOSES = 500
+NUM_EVAL_TIMES = 200
+
+doses_normalized = torch.linspace(0.0, 1.0, NUM_DOSES).view(NUM_DOSES, 1)
+doses_mg = doses_normalized.squeeze(1).cpu().numpy() * MAX_DOSE_MG
+
+initial_condition_eval = initial_condition_train[:1].expand(NUM_DOSES, NUM_SENSORS)
+branch_inputs_eval = torch.cat([initial_condition_eval, doses_normalized], dim=1)
+
+eval_times = torch.linspace(0.0, FINAL_TIME, NUM_EVAL_TIMES).view(NUM_EVAL_TIMES, 1)
+coordinates_eval = torch.cat([torch.full((NUM_EVAL_TIMES, 3), 0.5), eval_times], dim=1)
+coordinates_eval = coordinates_eval.expand(NUM_DOSES, NUM_EVAL_TIMES, 4)
+
+with torch.no_grad():
+    tumor_curves = model(branch_inputs_eval, coordinates_eval).squeeze(-1).cpu().numpy()
+times_array = eval_times.squeeze(1).cpu().numpy()
+
+colormap = plt.get_cmap("viridis")
+_, ax = plt.subplots(figsize=(13, 7))
+for dose_index in range(NUM_DOSES):
+    ax.plot(times_array, tumor_curves[dose_index], color=colormap(doses_normalized[dose_index].item()),
+            alpha=0.35, linewidth=0.8)
+scalar_mappable = cm.ScalarMappable(cmap=colormap, norm=mcolors.Normalize(0.0, MAX_DOSE_MG))
+plt.colorbar(scalar_mappable, ax=ax).set_label("Dose (mg/m²/jour)")
+ax.set_xlabel("Temps (années)")
+ax.set_ylabel("Concentration tumorale u au centre")
+ax.set_title("500 doses — même condition initiale")
+ax.grid(True, alpha=0.3)
+plt.tight_layout()
+plt.savefig(os.path.join(OUT_DIR, "concentration_500_doses_gradient.png"), dpi=150, bbox_inches="tight")
+plt.close()
+
+
+final_tumor = tumor_curves[:, -1]
+positive_indices = np.where(final_tumor > 0)[0]
+top10_indices = positive_indices[np.argsort(final_tumor[positive_indices])][:10]
+
+plt.figure(figsize=(12, 7))
+for rank, dose_index in enumerate(top10_indices, 1):
+    plt.plot(times_array, tumor_curves[dose_index],
+             label=f"#{rank} : {doses_mg[dose_index]:.1f} mg/m²/jour (u = {final_tumor[dose_index]:.2e})")
+plt.xlabel("Temps (années)")
+plt.ylabel("Concentration tumorale u au centre")
+plt.title("Top 10 des doses (u final > 0)")
+plt.legend(fontsize=9); plt.grid(True, alpha=0.3)
+plt.savefig(os.path.join(OUT_DIR, "top10_doses.png"), dpi=150, bbox_inches="tight")
+plt.close()
+
+
+sensor_positions = torch.linspace(0.0, 1.0, NUM_SENSORS)
+coordinates_sensors = torch.stack([sensor_positions, torch.full_like(sensor_positions, 0.5),
+                                   torch.full_like(sensor_positions, 0.5), torch.zeros_like(sensor_positions)], dim=1)
+with torch.no_grad():
+    tumor_initial_pred = model(branch_inputs_eval, coordinates_sensors.expand(NUM_DOSES, NUM_SENSORS, 4)).squeeze(-1)
+
+error = tumor_initial_pred - initial_condition_eval
+rel_l1 = error.abs().sum(dim=1) / initial_condition_eval.abs().sum(dim=1)
+rel_l2 = torch.norm(error, dim=1) / torch.norm(initial_condition_eval, dim=1)
+
+print(f"\nCondition initiale (t = 0) : rel_l1 = {rel_l1.mean().item():.2%} | rel_l2 = {rel_l2.mean().item():.2%}")
