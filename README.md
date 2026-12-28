@@ -1,1 +1,14 @@
-Cette étude constitue une preuve de concept (Proof of Concept) démontrant la capacité d'un modèle PI-DeepONet en 3D, une fois entraîné, à prédire quasi instantanément la réponse thérapeutique à 500 doses distinctes. L'analyse des 10 meilleurs scénarios (top 10) montre que l'efficacité maximale est obtenue avec la dose la plus élevée. Bien que cohérent sur le plan intuitif, ce résultat reste inapplicable en pratique clinique. La prochaine étape consistera à intégrer des contraintes physiologiques et cliniques supplémentaires (toxicité, microenvironnement tumoral, données d'IRM et données omiques) afin de générer des prédictions réalistes.
+# PI-DeepONet 3D — Proof of Concept
+
+Cette étude constitue une preuve de concept (*Proof of Concept*) démontrant la capacité d'un modèle **PI-DeepONet** en 3D, une fois entraîné, à prédire quasi instantanément la réponse thérapeutique à **500 doses distinctes**.
+
+## Résultats principaux
+- L'analyse des **10 meilleurs scénarios (top 10)** montre que l'efficacité maximale est obtenue avec la dose la plus élevée.
+- Bien que cohérent sur le plan intuitif, ce résultat reste **inapplicable en pratique clinique** à ce stade.
+
+## Prochaines étapes
+L'objectif sera d'intégrer des contraintes physiologiques et cliniques supplémentaires afin de générer des prédictions plus réalistes :
+- Toxicité
+- Microenvironnement tumoral
+- Données d'IRM
+- Données omiques
