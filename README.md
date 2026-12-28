@@ -6,6 +6,12 @@ Cette étude constitue une preuve de concept (*Proof of Concept*) démontrant la
 - L'analyse des **10 meilleurs scénarios (top 10)** montre que l'efficacité maximale est obtenue avec la dose la plus élevée.
 - Bien que cohérent sur le plan intuitif, ce résultat reste **inapplicable en pratique clinique** à ce stade.
 
+## Graphiques
+![Évolution des loss](loss_plots%20(1).png)
+![Concentration 500 doses](concentration_500_doses_gradient%20(1).png)
+![Top 10 doses](top10_doses.png)
+
+
 ## Prochaines étapes
 L'objectif sera d'intégrer des contraintes physiologiques et cliniques supplémentaires afin de générer des prédictions plus réalistes :
 - Toxicité
