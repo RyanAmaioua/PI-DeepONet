@@ -18,3 +18,6 @@ L'objectif sera d'intégrer des contraintes physiologiques et cliniques supplém
 - Microenvironnement tumoral
 - Données d'IRM
 - Données omiques
+
+## Remarque
+Toutes les méthodes implémentées dans cette première version n'ont pas vocation à être conservées dans le modèle final. Ce prototype sert avant tout à valider l'approche : il met en évidence l'aptitude du PI-DeepONet à généraliser à 500 nouvelles doses, avec un gain notable d'efficacité ou de rapidité par rapport aux méthodes conventionnelles.
