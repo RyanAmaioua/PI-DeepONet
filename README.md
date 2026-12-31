@@ -21,11 +21,12 @@ Cette étude constitue une preuve de concept (*Proof of Concept*) illustrant la 
 
 * **Évolution des fonctions de perte (*loss*)** : suivi de la perte totale, de la perte physique (résidu de l'EDP) et de la perte sur la condition initiale au fil des époques.
 
-![Évolution des fonctions de perte](loss_plots.png)
+![Évolution des fonctions de perte](loss_plots%20%281%29.png)
+
 
 * **Concentration pour 500 doses** : évolution temporelle de la concentration tumorale au centre du domaine pour 500 doses graduées.
 
-![Concentration pour 500 doses](concentration_500_doses.png)
+![Concentration pour 500 doses](concentration_500_doses_gradient%20%281%29.png)
 
 * **Top 10 des doses** : comparaison des dix doses conduisant aux concentrations tumorales finales les plus faibles.
 
