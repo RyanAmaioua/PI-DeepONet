@@ -14,7 +14,7 @@ Cette étude constitue une preuve de concept (*Proof of Concept*) illustrant la 
 * L'analyse des dix scénarios les plus performants (*top 10*) indique que l'efficacité thérapeutique maximale (concentration tumorale finale la plus faible) est associée aux doses les plus élevées.
 * Bien que cohérent sur le plan intuitif au regard du modèle d'équation considéré, ce résultat demeure **inapplicable en pratique clinique à ce stade**, faute de prise en compte des limites de tolérance, de la toxicité et des contraintes biologiques propres au patient.
 
-## Visualisations prévues
+## Visualisations
 * **Évolution des fonctions de perte (*loss*)** (`loss_plots.png`) : suivi de la perte totale, de la perte physique (résidu de l'EDP) et de la perte sur la condition initiale au fil des époques.
 * **Concentration sur 500 doses** (`concentration_500_doses_gradient.png`) : évolution temporelle de la concentration tumorale au centre du domaine pour 500 doses graduées.
 * **Top 10 des doses** (`top10_doses.png`) : comparaison des dix doses conduisant aux concentrations tumorales finales les plus faibles.
