@@ -25,7 +25,7 @@ Cette étude constitue une preuve de concept (Proof of Concept) illustrant la ca
 
 * **Concentration sur 500 doses** : évolution temporelle de la concentration tumorale au centre du domaine pour 500 doses graduées.
 
-![Concentration sur 500 doses](concentration_500_doses_gradient.png)
+![Concentration sur 500 doses](concentration_500_doses_gradient (1).png)
 
 * **Top 10 des doses** : comparaison des dix doses conduisant aux concentrations tumorales finales les plus faibles.
 
